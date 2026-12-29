@@ -1,9 +1,9 @@
 name: Build Plugins
 
 # main 有新提交（含 PR 合入产生的 merge commit）后，自动构建 Forward 与 Loon
-# 插件并上传到分发 Gist 替换旧版；也可手动 workflow_dispatch 触发。
+# 插件。上游更新分发 Gist，fork 保存为 Actions 构件；也可手动触发。
 #
-# 前置条件（仓库管理员手动配置一次）：
+# 上游发布前置条件（仓库管理员手动配置一次）：
 #   Settings → Secrets and variables → Actions → 新增 Secret：GIST_TOKEN
 #   值为 classic PAT，只勾 gist 权限（fine-grained token 不支持 Gist API）。
 #   缺失时上传步骤会明确报错并让 job 失败，不会静默跳过。
@@ -24,6 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  PUBLISH_GIST: ${{ github.repository == 'huangxd-/danmu_api' }}
   GIST_ID: efef37c0c3d7962d44fc02926e911362
   GIST_OWNER: huangxd-
   LOON_SCRIPT_URL: https://gist.githubusercontent.com/huangxd-/efef37c0c3d7962d44fc02926e911362/raw/danmu-loon.js
@@ -49,9 +50,27 @@ jobs:
         run: npm run build-forward-widget
 
       - name: Build Loon plugin
+        if: env.PUBLISH_GIST == 'true'
         run: node build-loon-plugin.js --script-url "$LOON_SCRIPT_URL"
 
+      # fork 的插件壳子引用同包脚本，避免加载上游 Gist 中的其他版本。
+      - name: Build Loon plugin with local script
+        if: env.PUBLISH_GIST != 'true'
+        run: npm run build-loon-plugin
+
+      - name: Save plugins as workflow artifact
+        if: env.PUBLISH_GIST != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: danmu-plugins
+          if-no-files-found: error
+          path: |
+            dist/logvar-danmu.js
+            dist/danmu-loon.js
+            dist/danmu-loon.plugin
+
       - name: Upload to Gist
+        if: env.PUBLISH_GIST == 'true'
         env:
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
         run: node scripts/upload-plugins-gist.mjs
